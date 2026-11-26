@@ -27,6 +27,7 @@ class PackActivity : ComponentActivity() {
     private lateinit var grid: GridView
     private lateinit var addBtn: Button
     private var files: List<File> = emptyList()
+    private var animated = false
     private var cell = 300
     private fun d(n: Int) = Ui.dp(this, n)
 
@@ -46,6 +47,7 @@ class PackActivity : ComponentActivity() {
         val packId = intent.getStringExtra(EXTRA_ID)
         if (packId == null || packId !in StickerStore.packIds(this)) { finish(); return }
         id = packId
+        animated = StickerStore.isAnimated(this, id)
         window.statusBarColor = Ui.GREEN
 
         val pad = d(16)
@@ -69,7 +71,11 @@ class PackActivity : ComponentActivity() {
         }
         body.addView(nameEdit, lp().apply { bottomMargin = d(12) })
 
-        body.addView(Ui.button(this, "＋  Add images (select many)", Ui.ACCENT) { picker.launch("image/*") }, lp())
+        body.addView(Ui.button(
+            this,
+            if (animated) "＋  Add GIFs (select many)" else "＋  Add images (select many)",
+            Ui.ACCENT
+        ) { picker.launch("image/*") }, lp())
 
         countText = TextView(this).apply { textSize = 13f; setTextColor(0xFF6B7471.toInt()); setPadding(d(2), d(12), 0, d(8)) }
         body.addView(countText)
@@ -109,8 +115,13 @@ class PackActivity : ComponentActivity() {
     private fun refresh() {
         files = StickerStore.stickers(this, id)
         val n = files.size
-        countText.text = "$n / ${StickerStore.MAX} stickers  •  WhatsApp requires at least ${StickerStore.MIN}  •  tap one to remove"
+        countText.text = if (animated) {
+            "$n / ${StickerStore.MAX} GIF stickers  •  each GIF becomes a ≤500 KB, ≤10 s sticker  •  tap one to remove"
+        } else {
+            "$n / ${StickerStore.MAX} stickers  •  WhatsApp requires at least ${StickerStore.MIN}  •  tap one to remove"
+        }
         val ready = n >= StickerStore.MIN
+        addBtn.isEnabled = true
         addBtn.text = if (ready) "Add to WhatsApp" else "Add ${StickerStore.MIN - n} more to continue"
         addBtn.background = Ui.round(if (ready) Ui.GREEN else Ui.GRAY, d(14).toFloat())
 
@@ -127,12 +138,23 @@ class PackActivity : ComponentActivity() {
                     addView(ImageView(this@PackActivity).apply {
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         setPadding(d(4), d(4), d(4), d(4))
-                        setImageURI(Uri.fromFile(files[p]))
+                        Ui.stickerThumb(this, files[p])
                     }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                     addView(TextView(this@PackActivity).apply {
                         text = "✕"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x99000000.toInt()) }
                     }, FrameLayout.LayoutParams(d(22), d(22), Gravity.TOP or Gravity.END).apply { setMargins(0, d(6), d(6), 0) })
+                    if (animated) {
+                        addView(TextView(this@PackActivity).apply {
+                            text = "GIF"; textSize = 9f; setTextColor(Color.WHITE)
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            background = Ui.round(Ui.ACCENT, d(5).toFloat())
+                            setPadding(d(5), d(1), d(5), d(1))
+                        }, FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.BOTTOM or Gravity.END
+                        ).apply { setMargins(0, 0, d(6), d(6)) })
+                    }
                 }
         }
     }
@@ -142,12 +164,40 @@ class PackActivity : ComponentActivity() {
         if (room <= 0) { toast("Pack is full (${StickerStore.MAX} max)"); return }
         val chosen = uris.take(room)
         if (uris.size > room) toast("Only adding $room (${StickerStore.MAX} max per pack)")
-        else toast("Processing ${chosen.size} image(s)…")
+        else toast("Processing ${chosen.size} ${if (animated) "GIF(s)" else "image(s)"}…")
+        addBtn.isEnabled = false
+        addBtn.text = "Processing…"
         executor.execute {
             var ok = 0
-            chosen.forEachIndexed { i, u -> if (StickerStore.addImage(this, id, u, i)) ok++ }
+            var notGif = 0
+            var failed = 0
+            chosen.forEachIndexed { i, u ->
+                if (animated) {
+                    // Animated packs accept animated GIFs only.
+                    if (!StickerStore.isGif(this, u)) notGif++
+                    else if (StickerStore.addAnimated(this, id, u, i)) ok++
+                    else failed++
+                } else {
+                    // Static packs never accept GIFs, because WhatsApp can't mix the two.
+                    if (StickerStore.isGif(this, u)) notGif++
+                    else if (StickerStore.addImage(this, id, u, i)) ok++
+                    else failed++
+                }
+            }
             StickerStore.updateTray(this, id)
-            runOnUiThread { refresh(); toast("Added $ok sticker(s)") }
+            runOnUiThread {
+                refresh()
+                val skipped = notGif + failed
+                when {
+                    skipped > 0 && ok > 0 -> toast("Added $ok • skipped $skipped")
+                    notGif > 0 -> toast(
+                        if (animated) "Only GIF files can go in a GIF pack"
+                        else "GIFs go in a GIF pack, not a static pack"
+                    )
+                    failed > 0 -> toast("Couldn't convert $failed file(s) — try a smaller or shorter GIF")
+                    else -> toast("Added $ok sticker(s)")
+                }
+            }
         }
     }
 

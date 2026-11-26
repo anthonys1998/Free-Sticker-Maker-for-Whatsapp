@@ -2,15 +2,20 @@ package com.example.stickermaker
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 
 object Ui {
     const val GREEN = 0xFF075E54.toInt()
@@ -65,4 +70,22 @@ object Ui {
             setPadding(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4))
             setOnClickListener { onClick() }
         }
+
+    /** Shows the first frame of a sticker, including animated WebP files. */
+    fun stickerThumb(view: ImageView, f: File) {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val src = ImageDecoder.createSource(f)
+                view.setImageBitmap(ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                })
+            } else {
+                // Android < 9 can't decode animated WebP; use the still companion if present.
+                val thumb = StickerStore.thumbOf(f)
+                view.setImageURI(Uri.fromFile(if (thumb.exists()) thumb else f))
+            }
+        } catch (e: Exception) {
+            try { view.setImageURI(Uri.fromFile(f)) } catch (ignored: Exception) {}
+        }
+    }
 }

@@ -46,7 +46,8 @@ class StickerContentProvider : ContentProvider() {
                         c.addRow(arrayOf<Any>(
                             id, StickerStore.name(ctx, id), "Sticker Maker",
                             StickerStore.TRAY, "", "", "", "", "", "",
-                            StickerStore.version(ctx, id), 0, 0
+                            StickerStore.version(ctx, id), 0,
+                            if (StickerStore.isAnimated(ctx, id)) 1 else 0
                         ))
                     }
                 c

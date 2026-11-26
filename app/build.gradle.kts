@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.stickermaker"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -24,4 +24,6 @@ android {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Decodes animated GIFs into frames; we re-encode them as animated WebP ourselves.
+    implementation("com.github.bumptech.glide:gifdecoder:4.16.0")
 }
